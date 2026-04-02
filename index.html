@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="ko" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>MacMac Trading</title>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#0f172a">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
+    
+    <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+    <script src="https://unpkg.com/lightweight-charts@4/dist/lightweight-charts.standalone.production.js"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: { extend: { colors: { bull: '#22c55e', bear: '#ef4444', neutral: '#6b7280' } } }
+        }
+    </script>
+    <style>
+        body { background: #0f172a; -webkit-tap-highlight-color: transparent; }
+        .glass { background: rgba(30,41,59,0.8); backdrop-filter: blur(10px); border: 1px solid rgba(71,85,105,0.3); }
+        .score-bar { transition: width 0.8s ease; }
+        @keyframes pulse-dot { 0%,100%{opacity:1} 50%{opacity:0.4} }
+        .pulse-dot { animation: pulse-dot 2s infinite; }
+        .action-banner { background: linear-gradient(135deg, rgba(30,41,59,0.9), rgba(15,23,42,0.95)); }
+        /* 모바일 터치 최적화 */
+        @media (max-width: 768px) {
+            .asset-card { min-height: 140px; }
+            .score-num { font-size: 3rem; }
+        }
+    </style>
+</head>
+<body class="text-gray-200 min-h-screen pb-8">
+    <!-- Header -->
+    <header class="glass sticky top-0 z-50 px-4 md:px-6 py-3 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+            <h1 class="text-lg md:text-xl font-bold text-white">MacMac Trading</h1>
+            <span id="mode-badge" class="px-2 py-0.5 rounded text-xs font-medium bg-blue-900 text-blue-300">MONITORING</span>
+        </div>
+        <div class="flex items-center gap-3 text-xs md:text-sm text-gray-400">
+            <span id="last-update">--</span>
+            <span class="text-blue-400" title="정적 페이지 (1시간마다 갱신)">◆</span>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-3 md:px-4 py-4 space-y-4">
+        <!-- Action Banner (가장 강한 신호 한 줄 요약) -->
+        <section id="action-banner" class="action-banner rounded-xl p-4 border border-gray-700/50 hidden">
+        </section>
+
+        <!-- Asset Cards -->
+        <section id="asset-cards" class="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4">
+        </section>
+
+        <!-- Detail Panel -->
+        <section id="detail-panel" class="glass rounded-xl p-4 md:p-6 hidden">
+            <div class="flex items-center justify-between mb-4">
+                <h2 id="detail-title" class="text-lg font-bold text-white"></h2>
+                <button onclick="closeDetail()" class="text-gray-500 hover:text-white text-2xl p-2">&times;</button>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6">
+                <div>
+                    <div id="candlestick-container" style="height:320px;border-radius:8px;overflow:hidden"></div>
+                    <div class="flex gap-2 mt-2">
+                        <button onclick="changeTF('1h')" class="tf-btn px-2 py-1 rounded text-xs glass text-gray-400 hover:text-white">1H</button>
+                        <button onclick="changeTF('4h')" class="tf-btn px-2 py-1 rounded text-xs glass text-white bg-blue-900/50">4H</button>
+                        <button onclick="changeTF('1d')" class="tf-btn px-2 py-1 rounded text-xs glass text-gray-400 hover:text-white">1D</button>
+                        <button onclick="changeTF('1w')" class="tf-btn px-2 py-1 rounded text-xs glass text-gray-400 hover:text-white">1W</button>
+                    </div>
+                </div>
+                <div class="space-y-3">
+                    <div id="breakdown-bars"></div>
+                    <div id="ai-analysis" class="text-sm space-y-2"></div>
+                    <div id="key-levels" class="text-sm"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Evolution + Performance -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-3 md:gap-4">
+            <!-- Evolution (좌) -->
+            <section class="glass rounded-xl p-4">
+                <h2 class="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3">Evolution</h2>
+                <div id="evo-content" class="space-y-3"></div>
+                <div id="knowledge-bars" class="mt-3 border-t border-gray-700/30 pt-3"></div>
+            </section>
+
+            <!-- Performance (중) -->
+            <section class="glass rounded-xl p-4">
+                <h2 class="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3">Performance</h2>
+                <div id="perf-grid" class="grid grid-cols-3 gap-3 mb-3"></div>
+                <div id="perf-pnl" class="grid grid-cols-3 gap-2 text-center"></div>
+                <div id="equity-chart" style="height:120px;margin-top:8px"></div>
+            </section>
+
+            <!-- Positions (우) -->
+            <section class="glass rounded-xl p-4">
+                <h2 class="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3">Positions</h2>
+                <div id="positions-list" class="space-y-2">
+                    <p class="text-gray-600 text-sm">포지션 없음</p>
+                </div>
+            </section>
+        </div>
+
+        <!-- Macro Economy -->
+        <section class="glass rounded-xl p-4" id="macro-section" style="display:none">
+            <h2 class="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3">Macro Economy</h2>
+            <div id="macro-content" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+        </section>
+
+        <!-- Signal History -->
+        <section class="glass rounded-xl p-4">
+            <h2 class="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3">Signal History</h2>
+            <div class="overflow-x-auto -mx-4 px-4">
+                <table class="w-full text-sm">
+                    <thead class="text-gray-500 border-b border-gray-700/50">
+                        <tr>
+                            <th class="text-left py-2 px-2">시간</th>
+                            <th class="text-left py-2 px-2">자산</th>
+                            <th class="text-left py-2 px-2">방향</th>
+                            <th class="text-left py-2 px-2">점수</th>
+                            <th class="text-left py-2 px-2 hidden md:table-cell">판단</th>
+                            <th class="text-left py-2 px-2">4h</th>
+                            <th class="text-left py-2 px-2">24h</th>
+                        </tr>
+                    </thead>
+                    <tbody id="signals-table" class="divide-y divide-gray-800/50"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- System Footer -->
+        <section class="glass rounded-xl p-3">
+            <div id="system-status" class="flex flex-wrap gap-4 text-xs text-gray-500"></div>
+        </section>
+    </main>
+
+<script>
+let currentAsset = null;
+let priceChart = null;
+let _regimes = {};
+
+// ── Helpers ──
+const fmt = (n, d=1) => n != null ? Number(n).toFixed(d) : '--';
+const pnlColor = v => v > 0 ? 'text-green-400' : v < 0 ? 'text-red-400' : 'text-gray-500';
+const dirIcon = d => d === 'long' ? '↑' : d === 'short' ? '↓' : '→';
+const dirBg = d => d === 'long' ? 'bg-green-900/40 border-green-700/30' : d === 'short' ? 'bg-red-900/40 border-red-700/30' : 'bg-gray-800/40 border-gray-700/30';
+const regimeIcon = r => r === 'trending' ? '📈' : r === 'ranging' ? '📊' : r === 'crisis' ? '🔥' : '❓';
+const regimeKo = r => r === 'trending' ? '추세' : r === 'ranging' ? '횡보' : r === 'crisis' ? '위기' : '?';
+const actionKo = a => a === 'full_entry' ? '진입 적합' : a === 'half_entry' ? '조건부' : '관망';
+const dirKo = d => d === 'long' ? '매수' : d === 'short' ? '매도' : '중립';
+
+function timeAgo(ts) {
+    if (!ts) return '--';
+    const diff = (Date.now() - new Date(ts).getTime()) / 1000;
+    if (diff < 60) return '방금';
+    if (diff < 3600) return Math.floor(diff/60) + '분 전';
+    if (diff < 86400) return Math.floor(diff/3600) + '시간 전';
+    return Math.floor(diff/86400) + '일 전';
+}
+
+function scoreColor(s) {
+    if (s >= 70) return '#22c55e';
+    if (s >= 50) return '#eab308';
+    if (s >= 40) return '#f97316';
+    return '#6b7280';
+}
+
+function scoreBadge(s) {
+    if (s >= 70) return ['bg-green-900/80 text-green-300 border-green-700/50', '강한 신호'];
+    if (s >= 50) return ['bg-yellow-900/80 text-yellow-300 border-yellow-700/50', '조건부'];
+    if (s >= 40) return ['bg-orange-900/80 text-orange-300 border-orange-700/50', '약한 신호'];
+    return ['bg-gray-800/80 text-gray-400 border-gray-700/50', '관망'];
+}
+
+// ── Action Banner ──
+function renderActionBanner(overview) {
+    const banner = document.getElementById('action-banner');
+    const entries = Object.entries(overview);
+    const best = entries.reduce((a, b) => (b[1].score || 0) > (a[1].score || 0) ? b : a);
+    const [asset, info] = best;
+
+    if (!info.score || info.score < 40) {
+        banner.classList.add('hidden');
+        return;
+    }
+
+    banner.classList.remove('hidden');
+    const [badgeClass, badgeText] = scoreBadge(info.score);
+    const regime = _regimes[asset];
+    const regimeText = regime ? `${regimeIcon(regime.regime)} ${regimeKo(regime.regime)}` : '';
+
+    banner.innerHTML = `
+        <div class="flex items-center justify-between flex-wrap gap-2">
+            <div class="flex items-center gap-3">
+                <span class="text-2xl md:text-3xl font-black text-white">${asset}</span>
+                <span class="px-2 py-1 rounded-lg border text-sm font-bold ${badgeClass}">${info.score}점 ${badgeText}</span>
+                <span class="text-lg ${info.direction === 'long' ? 'text-green-400' : 'text-red-400'}">${dirKo(info.direction)}</span>
+                ${regimeText ? `<span class="text-sm text-gray-400">${regimeText}</span>` : ''}
+            </div>
+            <div class="text-sm text-gray-400">${timeAgo(info.timestamp)}</div>
+        </div>
+        ${info.entry_price > 0 ? `
+        <div class="mt-2 flex gap-4 text-sm">
+            <span class="text-gray-400">진입 <span class="text-white font-mono">${Number(info.entry_price).toLocaleString()}</span></span>
+            <span class="text-gray-400">손절 <span class="text-red-400 font-mono">${Number(info.stop_loss).toLocaleString()}</span></span>
+            <span class="text-gray-400">목표 <span class="text-green-400 font-mono">${Number(info.take_profit_1).toLocaleString()}</span></span>
+        </div>` : ''}
+    `;
+}
+
+// ── Asset Cards ──
+function renderAssetCards(data) {
+    const container = document.getElementById('asset-cards');
+    container.innerHTML = '';
+    const labels = { BTC: 'Bitcoin', XAU: 'Gold', NAS100: 'Nasdaq' };
+
+    for (const [asset, info] of Object.entries(data)) {
+        const sc = info.score || 0;
+        const dir = info.direction || 'neutral';
+        const regime = _regimes[asset];
+        const [badgeClass] = scoreBadge(sc);
+        const card = document.createElement('div');
+        card.className = `asset-card glass rounded-xl p-4 md:p-5 cursor-pointer hover:border-blue-500/50 transition-all border ${dirBg(dir)}`;
+        card.onclick = () => showDetail(asset, info);
+
+        card.innerHTML = `
+            <div class="flex items-center justify-between mb-2">
+                <div class="flex items-center gap-2">
+                    <span class="text-xl md:text-2xl font-bold text-white">${asset}</span>
+                    <span class="text-xs text-gray-500">${labels[asset]}</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    ${regime ? `<span class="text-xs px-1.5 py-0.5 rounded ${
+                        regime.regime === 'trending' ? 'bg-green-900/60 text-green-400' :
+                        regime.regime === 'crisis' ? 'bg-red-900/60 text-red-400' :
+                        'bg-yellow-900/60 text-yellow-400'
+                    }">${regimeKo(regime.regime)}</span>` : ''}
+                    <span class="text-2xl md:text-3xl" style="color:${scoreColor(sc)}">${dirIcon(dir)}</span>
+                </div>
+            </div>
+            <div class="flex items-end gap-2 mb-2">
+                <span class="score-num text-4xl md:text-5xl font-black text-white leading-none">${sc}</span>
+                <span class="text-gray-600 text-lg mb-1">/100</span>
+                <div class="ml-auto text-right">
+                    <span class="px-2 py-0.5 rounded border text-xs font-bold ${badgeClass}">
+                        ${dirKo(dir)}
+                    </span>
+                </div>
+            </div>
+            <div class="w-full bg-gray-700/50 rounded-full h-2 mb-2">
+                <div class="h-2 rounded-full score-bar" style="width:${sc}%;background:${scoreColor(sc)}"></div>
+            </div>
+            <div class="flex justify-between text-xs text-gray-500">
+                <span>${actionKo(info.action)}</span>
+                <span>${timeAgo(info.timestamp)}</span>
+            </div>
+        `;
+        container.appendChild(card);
+    }
+}
+
+// ── Detail Panel ──
+async function showDetail(asset, info) {
+    currentAsset = asset;
+    const panel = document.getElementById('detail-panel');
+    panel.classList.remove('hidden');
+    const regime = _regimes[asset];
+    const regimeText = regime ? ` · ${regimeIcon(regime.regime)} ${regimeKo(regime.regime)}` : '';
+    document.getElementById('detail-title').textContent = `${asset} 상세 분석${regimeText}`;
+
+    const bd = info.breakdown || {};
+    const maxScores = {monthly_weekly_trend:25, daily_trend:20, h4_setup:15, rsi_divergence:10, volume_confirmation:10, key_level:10, ltf_trigger:10};
+    const labelMap = {monthly_weekly_trend:'월봉/주봉', daily_trend:'일봉', h4_setup:'4시간봉', rsi_divergence:'RSI 다이버전스', volume_confirmation:'거래량', key_level:'핵심 가격대', ltf_trigger:'단기 트리거'};
+
+    let barsHtml = '';
+    for (const [k, max] of Object.entries(maxScores)) {
+        const v = bd[k] || 0;
+        const pct = max > 0 ? (v / max * 100) : 0;
+        barsHtml += `
+            <div class="flex items-center gap-2 mb-1.5">
+                <span class="text-xs text-gray-400 w-24 text-right truncate">${labelMap[k]}</span>
+                <div class="flex-1 bg-gray-700/50 rounded h-3 min-w-0">
+                    <div class="h-3 rounded score-bar" style="width:${pct}%;background:${scoreColor(pct)}"></div>
+                </div>
+                <span class="text-xs text-white w-10 font-mono">${v}/${max}</span>
+            </div>`;
+    }
+    document.getElementById('breakdown-bars').innerHTML = barsHtml;
+
+    let aiHtml = '';
+    if (info.ai_recommendation) aiHtml += `<div class="glass rounded-lg p-3"><span class="text-blue-400 font-medium text-xs">AI 추천</span><p class="mt-1 text-gray-300 text-xs md:text-sm leading-relaxed">${info.ai_recommendation}</p></div>`;
+    if (info.ai_risk) aiHtml += `<div class="glass rounded-lg p-3"><span class="text-yellow-400 font-medium text-xs">리스크</span><p class="mt-1 text-gray-300 text-xs md:text-sm">${info.ai_risk}</p></div>`;
+    if (info.chart_patterns?.length) aiHtml += `<div class="glass rounded-lg p-3"><span class="text-purple-400 font-medium text-xs">패턴</span><ul class="mt-1 text-gray-300 text-xs md:text-sm space-y-0.5">${info.chart_patterns.map(p=>`<li>- ${p}</li>`).join('')}</ul></div>`;
+    document.getElementById('ai-analysis').innerHTML = aiHtml || '<p class="text-gray-600 text-sm">AI 분석 없음</p>';
+
+    const levels = info.key_levels || {};
+    let levelsHtml = '';
+    if (levels.support || levels.resistance) {
+        levelsHtml = '<div class="glass rounded-lg p-3 grid grid-cols-2 gap-3">';
+        if (levels.resistance) levelsHtml += `<div><span class="text-red-400 text-xs font-medium">저항</span><p class="text-white text-sm font-mono mt-0.5">${levels.resistance.map(v=>v.toLocaleString()).join('<br>')}</p></div>`;
+        if (levels.support) levelsHtml += `<div><span class="text-green-400 text-xs font-medium">지지</span><p class="text-white text-sm font-mono mt-0.5">${levels.support.map(v=>v.toLocaleString()).join('<br>')}</p></div>`;
+        levelsHtml += '</div>';
+    }
+    document.getElementById('key-levels').innerHTML = levelsHtml;
+
+    await renderPriceChart(asset);
+    panel.scrollIntoView({ behavior: 'smooth' });
+}
+
+function closeDetail() {
+    document.getElementById('detail-panel').classList.add('hidden');
+    currentAsset = null;
+}
+
+let candleChart = null;
+let candleSeries = null;
+let volumeSeries = null;
+let currentTF = '4h';
+
+async function renderPriceChart(asset, tf) {
+    tf = tf || currentTF;
+    const container = document.getElementById('candlestick-container');
+    container.innerHTML = '';
+
+    const res = await fetch(`data/prices_${asset}_${tf}.json`);
+    const data = await res.json();
+    if (!data.length) return;
+
+    candleChart = LightweightCharts.createChart(container, {
+        width: container.clientWidth,
+        height: 320,
+        layout: { background: { color: '#1e293b' }, textColor: '#94a3b8' },
+        grid: { vertLines: { color: 'rgba(71,85,105,0.15)' }, horzLines: { color: 'rgba(71,85,105,0.15)' } },
+        crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+        rightPriceScale: { borderColor: 'rgba(71,85,105,0.3)' },
+        timeScale: { borderColor: 'rgba(71,85,105,0.3)', timeVisible: true },
+    });
+
+    candleSeries = candleChart.addCandlestickSeries({
+        upColor: '#22c55e', downColor: '#ef4444',
+        borderUpColor: '#22c55e', borderDownColor: '#ef4444',
+        wickUpColor: '#22c55e', wickDownColor: '#ef4444',
+    });
+    candleSeries.setData(data.map(d => ({ time: d.time, open: d.open, high: d.high, low: d.low, close: d.close })));
+
+    volumeSeries = candleChart.addHistogramSeries({
+        color: '#3b82f6',
+        priceFormat: { type: 'volume' },
+        priceScaleId: '',
+    });
+    candleChart.priceScale('').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+    volumeSeries.setData(data.map(d => ({
+        time: d.time,
+        value: d.volume,
+        color: d.close >= d.open ? 'rgba(34,197,94,0.3)' : 'rgba(239,68,68,0.3)',
+    })));
+
+    candleChart.timeScale().fitContent();
+
+    // 반응형
+    new ResizeObserver(() => {
+        if (candleChart) candleChart.applyOptions({ width: container.clientWidth });
+    }).observe(container);
+}
+
+function changeTF(tf) {
+    currentTF = tf;
+    document.querySelectorAll('.tf-btn').forEach(b => {
+        b.classList.toggle('text-white', b.textContent.trim() === tf.toUpperCase());
+        b.classList.toggle('bg-blue-900/50', b.textContent.trim() === tf.toUpperCase());
+        b.classList.toggle('text-gray-400', b.textContent.trim() !== tf.toUpperCase());
+    });
+    if (currentAsset) renderPriceChart(currentAsset, tf);
+}
+
+// ── Evolution ──
+function renderEvolution(data) {
+    const regimeHtml = Object.entries(data.regimes || {}).map(([a, r]) => {
+        const cls = r.regime === 'trending' ? 'text-green-400' : r.regime === 'crisis' ? 'text-red-400' : 'text-yellow-400';
+        return `<div class="flex justify-between"><span class="text-gray-400">${a}</span><span class="${cls}">${regimeIcon(r.regime)} ${regimeKo(r.regime)} ${(r.confidence*100).toFixed(0)}%</span></div>`;
+    }).join('');
+
+    const wfo = data.last_wfo;
+    document.getElementById('evo-content').innerHTML = `
+        <div class="flex justify-between items-center">
+            <span class="text-gray-400">활성 전략</span>
+            <span class="text-white font-bold">v${data.active_version || '?'}</span>
+        </div>
+        <div class="flex justify-between items-center">
+            <span class="text-gray-400">후보</span>
+            <span class="text-white">${data.candidates || 0}개 테스트 중</span>
+        </div>
+        <div class="flex justify-between items-center">
+            <span class="text-gray-400">WFE</span>
+            <span class="${wfo && wfo.wfe > 0.3 ? 'text-green-400' : 'text-yellow-400'}">${wfo ? wfo.wfe.toFixed(2) : '--'}</span>
+        </div>
+        <div class="border-t border-gray-700/50 pt-2 space-y-1">${regimeHtml || '<span class="text-gray-600">레짐 데이터 없음</span>'}</div>
+    `;
+    _regimes = data.regimes || {};
+}
+
+// ── Knowledge ──
+function renderKnowledge(data) {
+    const el = document.getElementById('knowledge-bars');
+    const labelMap = {monthly_weekly_trend:'월/주봉', daily_trend:'일봉', h4_setup:'4H', rsi_divergence:'RSI', volume_confirmation:'거래량', key_level:'가격대', ltf_trigger:'단기'};
+    let html = '<span class="text-xs text-gray-500">지표 정확도</span>';
+
+    // 첫 번째 자산/레짐의 데이터 사용
+    const firstKey = Object.keys(data)[0];
+    if (firstKey && data[firstKey].length) {
+        const sorted = data[firstKey].sort((a,b) => b.accuracy - a.accuracy);
+        html += '<div class="space-y-1 mt-1">';
+        for (const item of sorted) {
+            const pct = Math.round(item.accuracy * 100);
+            const color = pct >= 70 ? '#22c55e' : pct >= 50 ? '#eab308' : '#ef4444';
+            html += `<div class="flex items-center gap-1.5">
+                <span class="text-xs text-gray-500 w-12 text-right truncate">${labelMap[item.category] || item.category}</span>
+                <div class="flex-1 bg-gray-700/30 rounded h-2"><div class="h-2 rounded" style="width:${pct}%;background:${color}"></div></div>
+                <span class="text-xs w-8 font-mono" style="color:${color}">${pct}%</span>
+            </div>`;
+        }
+        html += '</div>';
+    } else {
+        html += '<p class="text-xs text-gray-600 mt-1">데이터 축적 중...</p>';
+    }
+    el.innerHTML = html;
+}
+
+// ── Performance ──
+function renderPerformance(data) {
+    document.getElementById('perf-grid').innerHTML = [
+        { label: '거래수', value: data.total_trades, suffix: '' },
+        { label: '승률', value: data.win_rate, suffix: '%' },
+        { label: 'Sharpe', value: data.sharpe, suffix: '' },
+    ].map(m => `
+        <div class="text-center">
+            <div class="text-xl md:text-2xl font-bold text-white">${fmt(m.value, m.suffix==='%'?1:2)}${m.suffix}</div>
+            <div class="text-xs text-gray-500">${m.label}</div>
+        </div>
+    `).join('');
+
+    document.getElementById('perf-pnl').innerHTML = [
+        { label: '오늘', value: data.today_pnl },
+        { label: '7일', value: data.week_pnl },
+        { label: '30일', value: data.month_pnl },
+    ].map(p => `
+        <div class="glass rounded-lg p-2">
+            <div class="text-base font-bold ${pnlColor(p.value)}">${p.value > 0 ? '+' : ''}${fmt(p.value, 2)}%</div>
+            <div class="text-xs text-gray-500">${p.label}</div>
+        </div>
+    `).join('');
+}
+
+// ── Equity Curve ──
+let equityChart = null;
+function renderEquity(data) {
+    const container = document.getElementById('equity-chart');
+    if (!data.length) { container.innerHTML = '<p class="text-gray-600 text-xs text-center">거래 종료 시 표시됩니다</p>'; return; }
+
+    container.innerHTML = '';
+    if (equityChart) equityChart.remove();
+    const canvas = document.createElement('canvas');
+    canvas.height = 120;
+    container.appendChild(canvas);
+
+    equityChart = new Chart(canvas, {
+        type: 'line',
+        data: {
+            labels: data.map((d,i) => i+1),
+            datasets: [{
+                data: data.map(d => d.cumulative),
+                borderColor: data[data.length-1].cumulative >= 0 ? '#22c55e' : '#ef4444',
+                backgroundColor: data[data.length-1].cumulative >= 0 ? 'rgba(34,197,94,0.08)' : 'rgba(239,68,68,0.08)',
+                fill: true, tension: 0.3, pointRadius: 2, pointBackgroundColor: d => d.raw >= 0 ? '#22c55e' : '#ef4444', borderWidth: 1.5,
+            }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+                x: { display: false },
+                y: { grid: { color: 'rgba(71,85,105,0.15)' }, ticks: { color: '#64748b', font: { size: 9 }, callback: v => v + '%' } }
+            }
+        }
+    });
+}
+
+// ── Positions (entry=0 필터링) ──
+function renderPositions(data) {
+    const validOpen = data.open.filter(t => t.entry_price > 0);
+    const el = document.getElementById('positions-list');
+
+    if (!validOpen.length) {
+        el.innerHTML = '<p class="text-gray-600 text-sm">활성 포지션 없음</p>';
+    } else {
+        el.innerHTML = validOpen.map(t => `
+            <div class="flex items-center justify-between ${dirBg(t.direction)} rounded-lg p-3 border">
+                <div>
+                    <span class="font-bold text-white">${t.asset}</span>
+                    <span class="ml-1 text-xs ${t.direction==='long'?'text-green-400':'text-red-400'}">${dirKo(t.direction)}</span>
+                </div>
+                <div class="text-right text-xs font-mono">
+                    <div class="text-gray-300">${Number(t.entry_price).toLocaleString()}</div>
+                    <div class="text-gray-500">SL ${Number(t.stop_loss).toLocaleString()}</div>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    if (data.closed.length) {
+        el.innerHTML += `<div class="border-t border-gray-700/30 mt-3 pt-2 space-y-1">
+            <span class="text-xs text-gray-500">최근 종료</span>
+            ${data.closed.slice(0,3).map(t => `
+                <div class="flex justify-between text-xs">
+                    <span class="text-gray-500">${t.asset} ${dirKo(t.direction)}</span>
+                    <span class="${pnlColor(t.pnl_pct)} font-mono">${t.pnl_pct>0?'+':''}${fmt(t.pnl_pct,2)}%</span>
+                </div>
+            `).join('')}
+        </div>`;
+    }
+}
+
+// ── Signals ──
+function renderSignals(signals) {
+    document.getElementById('signals-table').innerHTML = signals.map(s => {
+        const c4 = s.prediction_correct_4h === 1 ? '✓' : s.prediction_correct_4h === 0 ? '✗' : '-';
+        const c24 = s.prediction_correct_24h === 1 ? '✓' : s.prediction_correct_24h === 0 ? '✗' : '-';
+        return `
+        <tr class="hover:bg-gray-800/30">
+            <td class="py-1.5 px-2 text-gray-500 text-xs">${timeAgo(s.timestamp)}</td>
+            <td class="py-1.5 px-2 text-white font-medium text-xs">${s.asset}</td>
+            <td class="py-1.5 px-2 text-xs ${s.direction==='long'?'text-green-400':s.direction==='short'?'text-red-400':'text-gray-500'}">${dirIcon(s.direction)} ${dirKo(s.direction)}</td>
+            <td class="py-1.5 px-2"><span style="color:${scoreColor(s.score)}" class="font-bold text-xs">${s.score}</span></td>
+            <td class="py-1.5 px-2 text-gray-500 text-xs hidden md:table-cell">${actionKo(s.action)}</td>
+            <td class="py-1.5 px-2 text-xs ${c4==='✓'?'text-green-400':c4==='✗'?'text-red-400':'text-gray-700'}">${c4}</td>
+            <td class="py-1.5 px-2 text-xs ${c24==='✓'?'text-green-400':c24==='✗'?'text-red-400':'text-gray-700'}">${c24}</td>
+        </tr>`;
+    }).join('');
+}
+
+// ── System ──
+function renderSystem(data) {
+    const modeColors = { auto:'bg-green-900 text-green-300', manual:'bg-yellow-900 text-yellow-300', monitoring:'bg-blue-900 text-blue-300' };
+    const badge = document.getElementById('mode-badge');
+    badge.textContent = (data.mode||'monitoring').toUpperCase();
+    badge.className = `px-2 py-0.5 rounded text-xs font-medium ${modeColors[data.mode]||modeColors.monitoring}`;
+
+    document.getElementById('system-status').innerHTML = `
+        <span>${data.live_trading ? '🔴 LIVE' : '🟢 Paper'}</span>
+        <span>OHLCV ${(data.db_stats?.ohlcv||0).toLocaleString()}</span>
+        <span>신호 ${data.db_stats?.signals||0}</span>
+        <span>거래 ${data.db_stats?.trades||0}</span>
+        <span>마지막 분석 ${timeAgo(data.last_analysis)}</span>
+    `;
+}
+
+// ── Macro ──
+function renderMacro(data) {
+    const section = document.getElementById('macro-section');
+    if (!data.indicators || !Object.keys(data.indicators).length) {
+        section.style.display = 'none';
+        return;
+    }
+    section.style.display = 'block';
+
+    const trendIcon = t => t === 'rising' ? '↑' : t === 'falling' ? '↓' : '→';
+    const trendColor = t => t === 'rising' ? 'text-green-400' : t === 'falling' ? 'text-red-400' : 'text-gray-400';
+
+    // 지표 카드
+    let indicatorHtml = '';
+    for (const [name, d] of Object.entries(data.indicators)) {
+        indicatorHtml += `
+            <div class="glass rounded-lg p-3 flex justify-between items-center">
+                <div>
+                    <span class="text-white font-bold">${name}</span>
+                    <span class="text-xs text-gray-500 ml-1">${d.description}</span>
+                </div>
+                <div class="text-right">
+                    <span class="text-white font-mono">${d.current}</span>
+                    <span class="${trendColor(d.trend)} text-sm ml-1">${trendIcon(d.trend)} ${d.change_1w > 0 ? '+' : ''}${d.change_1w}%</span>
+                </div>
+            </div>`;
+    }
+
+    // 바이어스
+    let biasHtml = '';
+    for (const [asset, b] of Object.entries(data.biases || {})) {
+        if (b.reasons && b.reasons.length) {
+            const biasColor = b.bias === 'bullish' ? 'text-green-400' : b.bias === 'bearish' ? 'text-red-400' : 'text-gray-400';
+            biasHtml += `
+                <div class="glass rounded-lg p-3">
+                    <div class="flex justify-between"><span class="text-white font-bold">${asset}</span><span class="${biasColor}">${b.bias} (${b.score_offset > 0 ? '+' : ''}${b.score_offset}점)</span></div>
+                    <div class="text-xs text-gray-500 mt-1">${b.reasons.join(' / ')}</div>
+                </div>`;
+        }
+    }
+
+    document.getElementById('macro-content').innerHTML = indicatorHtml + biasHtml;
+}
+
+// ── Refresh ──
+async function refresh() {
+    try {
+        const [overview, positions, perf, signals, system, evolution, knowledge] = await Promise.all([
+            fetch('data/overview.json').then(r=>r.json()),
+            fetch('data/positions.json').then(r=>r.json()),
+            fetch('data/performance.json').then(r=>r.json()),
+            fetch('data/signals.json').then(r=>r.json()),
+            fetch('data/system.json').then(r=>r.json()),
+            fetch('data/evolution.json').then(r=>r.json()),
+            fetch('data/knowledge.json').then(r=>r.json()),
+        ]);
+
+        renderEvolution(evolution);
+        renderKnowledge(knowledge);
+        renderActionBanner(overview);
+        renderAssetCards(overview);
+        renderPositions(positions);
+        renderPerformance(perf);
+        renderSignals(signals);
+        renderSystem(system);
+
+        document.getElementById('last-update').textContent = '04/03 04:25 갱신';
+
+        // Macro + Equity는 별도 fetch
+        fetch('data/macro.json').then(r=>r.json()).then(renderMacro).catch(()=>{});
+        fetch('data/equity.json').then(r=>r.json()).then(renderEquity).catch(()=>{});
+    } catch (e) {
+        console.error('Refresh error:', e);
+    }
+}
+
+refresh();
+// 정적 페이지 — 자동 갱신 비활성화
+</script>
+</body>
+</html>

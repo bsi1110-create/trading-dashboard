@@ -1,0 +1,1 @@
+{"active_version": 1, "active_promoted": "2026-03-27T00:00:00Z", "candidates": 5, "retired": 0, "last_wfo": {"asset": "BTC", "wfe": -4.968, "date": "2026-03-26"}, "regimes": {"BTC": {"regime": "ranging", "confidence": 0.9974662096503294}, "XAU": {"regime": "trending", "confidence": 1.0}, "NAS100": {"regime": "ranging", "confidence": 0.9086838778026017}}}
